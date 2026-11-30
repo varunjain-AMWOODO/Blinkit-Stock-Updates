@@ -1356,10 +1356,10 @@ function ordCalc() {
   const tot = days.reduce((a, d) => ({ o: a.o + d.o, u: a.u + d.u, rev: a.rev + d.rev, mrp: a.mrp + d.mrp, multi: a.multi + d.multi }), { o: 0, u: 0, rev: 0, mrp: 0, multi: 0 });
   // products
   const pm = new Map(), pState = new Map();
-  for (const [d, st, id, u, r, o] of siAll) { let m = pState.get(id); if (!m) pState.set(id, m = new Map()); m.set(st, (m.get(st) || 0) + r); }
+  for (const [d, st, id, u, r, o] of siAll) { let m = pState.get(id); if (!m) pState.set(id, m = new Map()); let e = m.get(st); if (!e) m.set(st, e = { rev: 0, u: 0, o: 0 }); e.rev += r; e.u += u; e.o += (o || 0); }
   for (const [d, st, id, u, r, o] of si) { let p = pm.get(id); if (!p) { const it = S.ord.items[id] || []; pm.set(id, p = { id, nm: it[0] || 'Item ' + id, br: it[1] || '', cat: it[2] || '', u: 0, rev: 0, o: 0, rec: 0, pri: 0 }); } p.u += u; p.rev += r; p.o += (o || 0); if (recSet?.has(d)) p.rec += r; if (priSet?.has(d)) p.pri += r; }
   const products = [...pm.values()].sort((a, b) => b[mk] - a[mk]); const ptot = products.reduce((a, p) => ({ u: a.u + p.u, rev: a.rev + p.rev, o: a.o + p.o }), { u: 0, rev: 0, o: 0 });
-  products.forEach((p, i) => { p.rank = i + 1; p.share = ptot[mk] ? p[mk] / ptot[mk] : 0; p.asp = p.u ? p.rev / p.u : 0; const m = pState.get(p.id); let bs = null, bv = -1; m?.forEach((v, k) => { if (v > bv) { bv = v; bs = k; } }); p.topState = bs; p.growth = win && p.pri > 0 ? (p.rec - p.pri) / p.pri : null; });
+  products.forEach((p, i) => { p.rank = i + 1; p.share = ptot[mk] ? p[mk] / ptot[mk] : 0; p.asp = p.u ? p.rev / p.u : 0; const m = pState.get(p.id); let bs = null, bv = -1; m?.forEach((v, k) => { if (v[mk] > bv) { bv = v[mk]; bs = k; } }); p.topState = bs; p.growth = win && p.pri > 0 ? (p.rec - p.pri) / p.pri : null; });
   // categories
   const cm = new Map(); products.forEach(p => { const k = p.cat || 'Uncategorised'; let c = cm.get(k); if (!c) cm.set(k, c = { cat: k, u: 0, rev: 0, o: 0, n: 0 }); c.u += p.u; c.rev += p.rev; c.o += p.o; c.n++; });
   const cats = [...cm.values()].sort((a, b) => b[mk] - a[mk]); cats.forEach(c => { c.share = ptot[mk] ? c[mk] / ptot[mk] : 0; });
@@ -1440,7 +1440,7 @@ const subOf = () => { const s = S.ui.sub; return subList().some(x => x[0] === s)
 const subTabsHtml = () => { const cur = subOf(); return `<nav class="subtabs" aria-label="Sales sections">${subList().map(([k, l]) => `<a href="#sales/${k}" ${cur === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`; };
 const subnavHtml = () => { const cur = subOf(); return `<div class="subnav">${subList().map(([k, l]) => `<a href="#sales/${k}" ${cur === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</div>`; };
 const matchQ = (q, ...f) => !q || f.some(x => String(x ?? '').toLowerCase().includes(q.toLowerCase()));
-const pager = () => ['o-day', 'o-pr', 'o-ci', 'o-st'].forEach(k => ts(k).page = 0);
+const pager = () => ['o-day', 'o-pr', 'o-ci', 'o-st', 'o-sp', 'o-tp'].forEach(k => ts(k).page = 0);
 
 function periodAgg(from, to) {
   const F = OF().state, inR = d => d >= from && d <= to, st = new Map(), it = new Map(), tot = { rev: 0, o: 0, u: 0 };
@@ -1531,10 +1531,37 @@ function dayDetailHtml(P) {
   <div class="grid cols2" style="margin-top:12px"><div><b>Top states that day</b><div class="tablewrap" style="margin-top:6px"><table><tbody>${st.map(s => `<tr><td><b>${esc(s.st)}</b></td><td class="r">${mFmt(M, s[M])}</td><td class="r">${pct1(stT ? s[M] / stT : 0)}</td></tr>`).join('')}</tbody></table></div></div>
   <div><b>Top products that day</b><div class="tablewrap" style="margin-top:6px"><table><tbody>${it.length ? it.map(p => `<tr><td class="wrap"><b>${esc(p.nm)}</b><div class="sub">${esc(p.id)}</div></td><td class="r">${fmt(p.u)} units</td><td class="r">${inr(p.rev)}</td></tr>`).join('') : '<tr><td>No product data</td></tr>'}</tbody></table></div></div></div></div>`;
 }
+const PM = { u: ['Units', 'u'], rev: ['Revenue', 'rev'], o: ['Orders', 'o'] };
+const pmFmt = (m, v) => m === 'rev' ? inr(v) : fmt(v);
+function stateProducts(c, st, pm) {
+  const nat = []; c.pState.forEach((m, id) => { let t = 0; m.forEach(e => { t += e[pm]; }); nat.push([id, t]); }); nat.sort((a, b) => b[1] - a[1]); const natRank = new Map(nat.map((x, i) => [x[0], i + 1])), natTot = new Map(nat);
+  const rows = []; c.pState.forEach((m, id) => { const e = m.get(st); if (e && (e[pm] > 0 || e.rev > 0)) { const it = S.ord.items[id] || []; rows.push({ id, nm: it[0] || 'Item ' + id, br: it[1] || '', cat: it[2] || '', u: e.u, rev: e.rev, o: e.o, v: e[pm], nat: natRank.get(id), ofProd: natTot.get(id) ? e[pm] / natTot.get(id) : 0 }); } });
+  rows.sort((a, b) => b.v - a.v); const tot = rows.reduce((x, r) => x + r.v, 0); rows.forEach((r, i) => { r.rank = i + 1; r.share = tot ? r.v / tot : 0; }); return { rows, tot };
+}
+function stateProductsCard(P) {
+  const c = P.c, f = P.f, pm = f.pm || 'u', st = c.states.some(s => s.st === f.ps) ? f.ps : (c.states[0]?.st || ''); if (!st) return '';
+  const { rows, tot } = stateProducts(c, st, pm), lab = PM[pm][0].toLowerCase();
+  const cols = [{ h: `#  in ${esc(st)}`, v: r => r.rank, f: r => r.rank === 1 ? `<span class="chip y">1</span>` : r.rank }, { h: 'Product', v: r => r.nm, f: r => `<b>${esc(r.nm)}</b><div class="sub">${esc(r.br)} · ${esc(r.id)}</div>`, wrap: 1 }, { h: 'Category', v: r => r.cat, f: r => esc(r.cat), wrap: 1 },
+    { h: 'Units', v: r => r.u, f: r => fmt(r.u), r: 1 }, { h: `Share of ${esc(st)} ${lab}`, v: r => r.share, f: r => pct1(r.share), r: 1 }, { h: 'Revenue', v: r => r.rev, f: r => inr(r.rev), r: 1 }, { h: 'Orders', v: r => r.o, f: r => fmt(r.o), r: 1 },
+    { h: `All-India rank`, v: r => r.nat, f: r => '#' + r.nat, r: 1 }, { h: `${esc(st)}'s part of the product's ${lab}`, v: r => r.ofProd, f: r => pct1(r.ofProd), r: 1 }];
+  const t = ts('o-sp'); if (t.sort == null) { t.sort = 0; t.dir = 1; }
+  return `<div class="card"><header><div><h3>Product ranking by state</h3><p>Pick a state to see its products ranked by ${lab}. ${fmt(rows.length)} products sold in ${esc(st)}, ${fmt(tot)} ${pm === 'rev' ? 'rupees' : lab} in total.</p></div><button class="btn sm" data-act="o-export-sp">Download CSV</button></header>
+    <div class="filters" style="margin:0 0 10px;align-items:end"><div class="field"><label for="o-ps">State</label><select id="o-ps" data-o="ps">${c.states.map(s => `<option ${s.st === st ? 'selected' : ''}>${esc(s.st)}</option>`).join('')}</select></div>
+    <div class="field"><label>Rank by</label><div class="seg">${Object.entries(PM).map(([k, [l]]) => `<button data-act="o-pm" data-v="${k}" aria-pressed="${pm === k}">${l}</button>`).join('')}</div></div></div>
+    ${tableHtml('o-sp', cols, rows, t)}</div>`;
+}
 function matrixHtml(P) {
-  const c = P.c; if (P.f.state || c.states.length < 2 || c.products.length < 2) return '';
-  const S8 = c.states.slice(0, 8), P8 = c.products.slice(0, 8); let mx = 0; const val = (p, s) => c.pState.get(p.id)?.get(s.st) || 0; P8.forEach(p => S8.forEach(s => { mx = Math.max(mx, val(p, s)); }));
-  return P.sec('Where each product sells', 'Revenue of the top 8 products in the top 8 states. Darker means more', `<div class="tablewrap"><table><thead><tr><th class="nosort">Product</th>${S8.map(s => `<th class="nosort r">${esc(s.st)}</th>`).join('')}</tr></thead><tbody>${P8.map(p => `<tr><td class="wrap"><b>${esc(p.nm.slice(0, 40))}</b></td>${S8.map(s => { const v = val(p, s); return `<td class="r" style="background:color-mix(in srgb,var(--green) ${mx ? Math.round(v / mx * 70) : 0}%,transparent)">${v ? inrC(v) : '–'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`);
+  const c = P.c, pm = P.f.pm || 'u'; if (P.f.state || c.states.length < 2 || c.products.length < 2) return '';
+  const byPm = [...c.products].sort((a, b) => b[pm] - a[pm]), S10 = [...c.states].sort((a, b) => b[pm] - a[pm]).slice(0, 10), P10 = byPm.slice(0, 10); let mx = 0;
+  const val = (p, s) => c.pState.get(p.id)?.get(s.st)?.[pm] || 0; P10.forEach(p => S10.forEach(s => { mx = Math.max(mx, val(p, s)); }));
+  return P.sec('Units and sales by product and state', `${PM[pm][0]} of the top 10 products in the top 10 states. Darker means more. Change the measure in "Product ranking by state"`, `<div class="tablewrap"><table><thead><tr><th class="nosort">Product</th>${S10.map(s => `<th class="nosort r">${esc(s.st)}</th>`).join('')}</tr></thead><tbody>${P10.map(p => `<tr><td class="wrap"><b>${esc(p.nm.slice(0, 40))}</b><div class="sub">${esc(p.id)}</div></td>${S10.map(s => { const v = val(p, s); return `<td class="r" style="background:color-mix(in srgb,var(--green) ${mx ? Math.round(v / mx * 70) : 0}%,transparent)">${v ? (pm === 'rev' ? inrC(v) : fmt(v)) : '–'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`);
+}
+function topProductsByStateCard(P) {
+  const c = P.c, pm = P.f.pm || 'u'; if (!c.products.length || c.states.length < 2) return '';
+  const rows = c.states.map(s => { const { rows: r } = stateProducts(c, s.st, pm); return { st: s.st, rank: s.rank, tot: s.u, top: r.slice(0, 3) }; });
+  const cell = i => ({ h: `#${i + 1} product`, v: r => r.top[i]?.v ?? -1, f: r => r.top[i] ? `<b>${esc(r.top[i].nm)}</b><div class="sub">${pmFmt(pm, r.top[i].v)} ${PM[pm][0].toLowerCase()} · ${esc(r.top[i].id)}</div>` : '–', wrap: 1 });
+  const cols = [{ h: 'State', v: r => r.st, f: r => `<b>${esc(r.st)}</b>` }, { h: 'State units', v: r => r.tot, f: r => fmt(r.tot), r: 1 }, cell(0), cell(1), cell(2)];
+  return P.sec('Best-selling products in each state', `The top 3 products of every state by ${PM[pm][0].toLowerCase()}. Tap a heading to sort`, tableHtml('o-tp', cols, rows, ts('o-tp')));
 }
 function viewSales() {
   const cur = subOf(), tabs = subTabsHtml();
@@ -1560,7 +1587,7 @@ function viewSales() {
     const top3 = c.states.slice(0, 3).reduce((s, x) => s + x.share, 0), n80 = (() => { let a = 0, n = 0; for (const s of c.states) { a += s.share; n++; if (a >= .8) break; } return n; })();
     body = `<div class="grid cols2">${P.heroS}<div class="card"><header><div><h3>How concentrated are sales?</h3></div></header><div class="stack"><div class="rowflex"><div><div class="sub">Top 3 states</div><b class="num" style="font-size:22px">${pct1(top3)}</b></div><div><div class="sub">States making 80% of ${label}</div><b class="num" style="font-size:22px">${n80} of ${c.states.length}</b></div><div><div class="sub">States under 1%</div><b class="num" style="font-size:22px">${c.states.filter(s => s.share < .01).length}</b></div></div><div class="sub">Lean on a few states and a single disruption hurts. A long tail of small states is room to grow.</div></div></div></div>
     <div class="grid cols2">${chartCard('Sales by state', `Top 12 states by ${label}. The leader is highlighted`, 'ch-os')}${chartCard('Growth by state', c.win ? (c.win.kind === '7' ? 'Last 7 days vs the 7 before, top 12 states' : 'Later half vs earlier half, top 12 states') : 'Needs at least 4 days of data', 'ch-osg')}</div>
-    ${P.sec('State ranking', `Ranked by ${label} for ${range}. Tap a heading to sort`, tableHtml('o-st', P.stCols, c.states, ts('o-st')), 'o-export-st')}`;
+    ${P.sec('State ranking', `Ranked by ${label} for ${range}. Tap a heading to sort`, tableHtml('o-st', P.stCols, c.states, ts('o-st')), 'o-export-st')}${topProductsByStateCard(P)}`;
   } else if (cur === 'products') {
     if (!P.hasItems) body = '<div class="card"><div class="empty"><b>No product data</b>The uploaded reports have no Item Id column.</div></div>';
     else {
@@ -1568,7 +1595,7 @@ function viewSales() {
       const catCols = [{ h: 'Category', v: r => r.cat, f: r => `<b>${esc(r.cat)}</b>` }, { h: 'Revenue', v: r => r.rev, f: r => inr(r.rev), r: 1 }, { h: 'Share', v: r => r.share, f: r => pct1(r.share), r: 1 }, { h: 'Units', v: r => r.u, f: r => fmt(r.u), r: 1 }, { h: 'Products', v: r => r.n, f: r => fmt(r.n), r: 1 }];
       body = `<div class="grid cols2">${P.heroP}<div class="card"><header><div><h3>Product mix</h3></div></header><div class="stack"><div class="rowflex"><div><div class="sub">Products sold</div><b class="num" style="font-size:22px">${fmt(c.products.length)}</b></div><div><div class="sub">Class A (top 80%)</div><b class="num" style="font-size:22px">${A}</b></div><div><div class="sub">Top 3 share</div><b class="num" style="font-size:22px">${pct1(c.products.slice(0, 3).reduce((s, x) => s + x.share, 0))}</b></div></div><div class="sub"><b>Class A</b> products make the first 80% of ${label}, <b>B</b> the next 15%, <b>C</b> the rest. Keep class A in stock first. Review class C for delisting or promotion.</div></div></div></div>
       <div class="grid cols2">${chartCard('Top products', `Top 10 by ${label}${f.state ? ' in ' + esc(f.state) : ''}`, 'ch-op')}${chartCard('Sales by category', `Share of ${label}${f.state ? ' in ' + esc(f.state) : ''}`, 'ch-oc')}</div>
-      ${P.search('Product, brand, item id, category or state')}${P.sec('Product ranking', `Ranked by ${label}${f.state ? ' in ' + esc(f.state) : ''}. Trend compares the recent period with the one before`, tableHtml('o-pr', P.prCols, rows, ts('o-pr')), 'o-export-pr')}
+      ${stateProductsCard(P)}${P.search('Product, brand, item id, category or state')}${P.sec('Product ranking', `Ranked by ${label}${f.state ? ' in ' + esc(f.state) : ''}. Trend compares the recent period with the one before`, tableHtml('o-pr', P.prCols, rows, ts('o-pr')), 'o-export-pr')}
       ${P.sec('Category ranking', 'Revenue, units and number of products by category', tableHtml('o-ca', catCols, c.cats, ts('o-ca')))}${matrixHtml(P)}`;
     }
   } else if (cur === 'cities') {
@@ -1629,6 +1656,8 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b || !/^(o-|ord-)/.test(b.dataset.act)) return; const a = b.dataset.act, v = b.dataset.v, f = OF();
   if (a === 'o-metric') { f.metric = v; render(); }
   else if (a === 'o-range') { const ds = ordDates(); f.preset = v; if (v === 'all') { f.from = ''; f.to = ''; } else { f.to = ''; f.from = ds[Math.max(0, ds.length - +v)] || ''; } pager(); render(); }
+  else if (a === 'o-pm') { f.pm = v; pager(); render(); }
+  else if (a === 'o-export-sp') { const c = ordCalc(), st = c.states.some(x => x.st === f.ps) ? f.ps : c.states[0].st, pm = f.pm || 'u', { rows } = stateProducts(c, st, pm); await saveFile(`products-in-${st.toLowerCase().replace(/\W+/g, '-')}.csv`, toCsv(['Rank in state', 'Item ID', 'Product', 'Brand', 'Category', 'Units', 'Revenue', 'Orders', 'Share of state', 'All-India rank'], rows.map(r => [r.rank, r.id, r.nm, r.br, r.cat, r.u, Math.round(r.rev), r.o, Math.round(r.share * 1000) / 10 + '%', r.nat]))); }
   else if (a === 'o-cmp-reset') { f.af = f.at = f.bf = f.bt = ''; render(); }
   else if (a === 'o-export-day') { const c = ordCalc(); await saveFile('daily-sales.csv', toCsv(['Date', 'Revenue', 'Orders', 'Units', 'Avg order value', 'Change vs previous day', 'Top state'], c.days.map(d => [d.d, Math.round(d.rev), d.o, d.u, Math.round(d.aov), d.chg == null ? '' : Math.round(d.chg * 1000) / 10 + '%', d.top || '']))); }
   else if (a === 'o-export-st') { const c = ordCalc(); await saveFile('sales-by-state.csv', toCsv(['Rank', 'State', 'Revenue', 'Share', 'Orders', 'Units', 'Avg order value', 'Revenue per day', 'Trend', 'Days on top'], c.states.map(s => [s.rank, s.st, Math.round(s.rev), Math.round(s.share * 1000) / 10 + '%', s.o, s.u, Math.round(s.aov), Math.round(s.perDay), s.growth == null ? '' : Math.round(s.growth * 1000) / 10 + '%', s.top]))); }
