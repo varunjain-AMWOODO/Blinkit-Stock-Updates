@@ -1277,11 +1277,11 @@ function parseOrders(sheets, filename, override) {
     const mrpV = mrp != null ? mrp * q : a;
     const dk = pd.d + '\u0001' + st; let ds = dayState.get(dk); if (!ds) dayState.set(dk, ds = { d: pd.d, st, o: new Set(), u: 0, r: 0, m: 0 });
     ds.o.add(oid); ds.u += q; ds.r += a; ds.m += mrpV;
-    const ok = pd.d + '|' + oid; let om = ordMap.get(ok); if (!om) ordMap.set(ok, om = { dk, items: new Set() }); om.items.add(item || nm || 'x' + xr);
+    const ok = pd.d + '|' + oid; let om = ordMap.get(ok); if (!om) ordMap.set(ok, om = { dk, items: new Set(), a: 0, u: 0 }); om.items.add(item || nm || 'x' + xr); om.a += a; om.u += q;
     const ck = dk + '\u0001' + (city || '—'); let ca = cityAgg.get(ck); if (!ca) cityAgg.set(ck, ca = { d: pd.d, st, c: city || '—', o: new Set(), u: 0, r: 0 }); ca.o.add(oid); ca.u += q; ca.r += a;
     if (item) {
-      const ik = dk + '\u0001' + item; let ia = itemAgg.get(ik); if (!ia) itemAgg.set(ik, ia = { d: pd.d, st, id: item, u: 0, r: 0, o: new Set() });
-      ia.u += q; ia.r += a; ia.o.add(oid);
+      const ik = dk + '\u0001' + item; let ia = itemAgg.get(ik); if (!ia) itemAgg.set(ik, ia = { d: pd.d, st, id: item, u: 0, r: 0, m: 0, o: new Set() });
+      ia.u += q; ia.r += a; ia.m += mrpV; ia.o.add(oid);
       if (!items[item]) items[item] = [nm, cleanTxt(g('br')), catOfRaw(g('cat'), g('bcat'))];
     }
     lines.push([oid, pd.d, item, nm, cleanTxt(g('br')), catOfRaw(g('cat'), g('bcat')), st, city, status, q, mrp ?? '', pr ?? (q ? Math.round(a / q * 100) / 100 : ''), a]);
@@ -1293,12 +1293,12 @@ function parseOrders(sheets, filename, override) {
   if (fut) add('warn', '', ORD_LABEL.date, `${fut} lines have a date in the future.`);
   if (noItem && map.item != null) add('warn', '', ORD_LABEL.item, `${noItem} lines have no item id, so they count in state totals but not in product rankings.`);
   if (minD && maxD && dayNum(maxD) - dayNum(minD) > 400) add('warn', '', ORD_LABEL.date, `The dates span ${Math.round((dayNum(maxD) - dayNum(minD)) / 30)} months. Check this is the right file.`);
-  const multi = new Map(); ordMap.forEach(o => { if (o.items.size > 1) multi.set(o.dk, (multi.get(o.dk) || 0) + 1); });
+  const multi = new Map(), vb = new Map(), ub = new Map(); ordMap.forEach(o => { if (o.items.size > 1) multi.set(o.dk, (multi.get(o.dk) || 0) + 1); if (!vb.has(o.dk)) { vb.set(o.dk, [0, 0, 0, 0, 0]); ub.set(o.dk, [0, 0, 0]); } vb.get(o.dk)[o.a < 100 ? 0 : o.a < 200 ? 1 : o.a < 300 ? 2 : o.a < 500 ? 3 : 4]++; ub.get(o.dk)[o.u >= 3 ? 2 : o.u >= 2 ? 1 : 0]++; });
   const R2 = x => Math.round(x * 100) / 100;
   res.agg = {
-    sd: [...dayState.entries()].map(([k, x]) => [x.d, x.st, x.o.size, x.u, R2(x.r), R2(x.m), multi.get(k) || 0]),
+    sd: [...dayState.entries()].map(([k, x]) => [x.d, x.st, x.o.size, x.u, R2(x.r), R2(x.m), multi.get(k) || 0, vb.get(k) || [0, 0, 0, 0, 0], ub.get(k) || [0, 0, 0]]),
     sc: [...cityAgg.values()].map(x => [x.d, x.st, x.c, x.o.size, x.u, R2(x.r)]),
-    si: [...itemAgg.values()].map(x => [x.d, x.st, x.id, x.u, R2(x.r), x.o.size]), items
+    si: [...itemAgg.values()].map(x => [x.d, x.st, x.id, x.u, R2(x.r), x.o.size, R2(x.m)]), items
   };
   res.lines = lines;
   const dates = new Set(res.agg.sd.map(x => x[0])), states = new Set(res.agg.sd.map(x => x[1])), orders = new Set(); ordMap.forEach((_, k) => orders.add(k));
@@ -1357,7 +1357,7 @@ function ordCalc() {
   // products
   const pm = new Map(), pState = new Map();
   for (const [d, st, id, u, r, o] of siAll) { let m = pState.get(id); if (!m) pState.set(id, m = new Map()); let e = m.get(st); if (!e) m.set(st, e = { rev: 0, u: 0, o: 0 }); e.rev += r; e.u += u; e.o += (o || 0); }
-  for (const [d, st, id, u, r, o] of si) { let p = pm.get(id); if (!p) { const it = S.ord.items[id] || []; pm.set(id, p = { id, nm: it[0] || 'Item ' + id, br: it[1] || '', cat: it[2] || '', u: 0, rev: 0, o: 0, rec: 0, pri: 0 }); } p.u += u; p.rev += r; p.o += (o || 0); if (recSet?.has(d)) p.rec += r; if (priSet?.has(d)) p.pri += r; }
+  for (const [d, st, id, u, r, o, mm] of si) { let p = pm.get(id); if (!p) { const it = S.ord.items[id] || []; pm.set(id, p = { id, nm: it[0] || 'Item ' + id, br: it[1] || '', cat: it[2] || '', u: 0, rev: 0, o: 0, m: 0, hasM: false, rec: 0, pri: 0 }); } if (mm != null) { p.m += mm; p.hasM = true; } p.u += u; p.rev += r; p.o += (o || 0); if (recSet?.has(d)) p.rec += r; if (priSet?.has(d)) p.pri += r; }
   const products = [...pm.values()].sort((a, b) => b[mk] - a[mk]); const ptot = products.reduce((a, p) => ({ u: a.u + p.u, rev: a.rev + p.rev, o: a.o + p.o }), { u: 0, rev: 0, o: 0 });
   products.forEach((p, i) => { p.rank = i + 1; p.share = ptot[mk] ? p[mk] / ptot[mk] : 0; p.asp = p.u ? p.rev / p.u : 0; const m = pState.get(p.id); let bs = null, bv = -1; m?.forEach((v, k) => { if (v[mk] > bv) { bv = v[mk]; bs = k; } }); p.topState = bs; p.growth = win && p.pri > 0 ? (p.rec - p.pri) / p.pri : null; });
   // categories
@@ -1369,7 +1369,7 @@ function ordCalc() {
   // weekday
   const wd = Array.from({ length: 7 }, (_, i) => ({ i, rev: 0, n: 0 })); days.forEach(d => { const w = wd[dowOf(d.d)]; w.rev += d.rev; w.n++; }); wd.forEach(w => { w.avg = w.n ? w.rev / w.n : 0; });
   let cum = 0; products.forEach(p => { p.cum = cum + p.share; p.cls = cum < .8 ? 'A' : cum < .95 ? 'B' : 'C'; cum += p.share; });
-  const c = { pState, f, M, mk, sd, states, days, tot, totAll, products, ptot, cats, cities, wd, win, nDays, dayList, byDayAll };
+  const c = { sdAll, siAll, pState, f, M, mk, sd, states, days, tot, totAll, products, ptot, cats, cities, wd, win, nDays, dayList, byDayAll };
   c.insights = ordInsights(c);
   return c;
 }
@@ -1434,7 +1434,7 @@ function ordUploadCard() {
 }
 
 /* ---------- page: sub-sections ---------- */
-const SUBS = [['overview', 'Overview'], ['daily', 'Daily sales'], ['states', 'State ranking'], ['products', 'Product ranking'], ['cities', 'City ranking'], ['trends', 'Trends & compare']];
+const SUBS = [['overview', 'Overview'], ['insights', 'Deep insights'], ['daily', 'Daily sales'], ['states', 'State ranking'], ['products', 'Product ranking'], ['cities', 'City ranking'], ['trends', 'Trends & compare']];
 const subList = () => canEdit() ? SUBS.concat([['upload', 'Upload report']]) : SUBS;
 const subOf = () => { const s = S.ui.sub; return subList().some(x => x[0] === s) ? s : 'overview'; };
 const subTabsHtml = () => { const cur = subOf(); return `<nav class="subtabs" aria-label="Sales sections">${subList().map(([k, l]) => `<a href="#sales/${k}" ${cur === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`; };
@@ -1567,7 +1567,9 @@ function viewSales() {
   const cur = subOf(), tabs = subTabsHtml();
   if (cur === 'upload') return `${tabs}${ordUploadCard()}`;
   if (!S.ord.sd.length) return `${tabs}${ordUploadCard()}<div class="card"><div class="empty"><b>No sales reports yet</b>${canEdit() ? 'Open the "Upload report" section to add a sales report.' : 'Sales reports have not been published yet.'}</div></div>`;
-  const c = ordCalc(), P = salesParts(c), { f, M, label, range } = P, pk = M === 'rev' ? 'revenue' : label;
+  const f0 = OF(), savedState = f0.state; if (cur === 'insights') f0.state = '';
+  let c, P; try { c = ordCalc(); P = salesParts(c); if (cur === 'insights') { P.deep = deepCalc(c); P.html = deepInsightsHtml(P); } } finally { f0.state = savedState; }
+  const { f, M, label, range } = P;
   let body = '';
   if (cur === 'overview') {
     body = `${canEdit() ? '<div class="note info"><span>Have a new report? <a href="#sales/upload"><b>Upload a sales report</b></a>. Columns are matched automatically.</span></div>' : ''}
@@ -1575,6 +1577,8 @@ function viewSales() {
     <div class="grid cols2">${chartCard('Daily sales', `${f.state ? esc(f.state) : 'All states'} · ${label} per day${M === 'rev' ? ' with 7-day average' : ''}`, 'ch-od')}${chartCard('Sales by state', `Top 12 states by ${label}. The leader is highlighted`, 'ch-os')}
     ${P.hasItems ? chartCard('Top products', `Top 10 by ${label}${f.state ? ' in ' + esc(f.state) : ''}`, 'ch-op') : ''}${P.hasItems ? chartCard('Sales by category', `Share of ${label}${f.state ? ' in ' + esc(f.state) : ''}`, 'ch-oc') : ''}</div>
     <div class="rowflex"><a class="btn" href="#sales/daily">Daily sales</a><a class="btn" href="#sales/states">State ranking</a><a class="btn" href="#sales/products">Product ranking</a><a class="btn" href="#sales/cities">City ranking</a><a class="btn" href="#sales/trends">Trends &amp; compare</a></div>`;
+  } else if (cur === 'insights') {
+    body = P.html;
   } else if (cur === 'daily') {
     const dts = ts('o-day'); if (dts.sort == null) { dts.sort = 0; dts.dir = -1; }
     body = `<div class="grid kpis"><div class="kpi"><span class="l">Best day</span><span class="v num">${P.best ? inrC(P.best.rev) : '–'}</span><span class="s">${P.best ? dateLabel(P.best.d) + ' · ' + fmt(P.best.o) + ' orders' : ''}</span></div>
@@ -1616,11 +1620,12 @@ function viewSales() {
     ${chartCard('Revenue by state: period A vs period B', 'Top 10 states by period B revenue', 'ch-oa')}
     ${moversHtml('States', A.st, B.st, k => k)}${P.hasItems ? moversHtml('Products', A.it, B.it, k => S.ord.items[k]?.[0] || 'Item ' + k) : ''}`;
   }
-  return `${tabs}${cur === 'trends' ? '' : P.filters}${body}${P.foot}`;
+  return `${tabs}${cur === 'trends' ? '' : cur === 'insights' ? P.filters.replace(/<div class="field"><label for="o-state">[\s\S]*?<\/select><\/div>/, '') : P.filters}${body}${P.foot}`;
 }
 
 function chartsSales() {
-  if (!S.ord.sd.length) return; const c = ordCalc(), M = c.M, mk = c.mk, k1 = css('--chart1'), k2 = css('--chart2'), grid = css('--grid');
+  if (!S.ord.sd.length) return;
+  if ($('#ch-oi') || $('#ch-ob')) { const f0 = OF(), sv = f0.state; f0.state = ''; try { chartsDeep(ordCalc()); } finally { f0.state = sv; } } const c = ordCalc(), M = c.M, mk = c.mk, k1 = css('--chart1'), k2 = css('--chart2'), grid = css('--grid');
   const hbar = (id, labels, data, hi, fmtF) => { const box = $('#' + id)?.parentElement; if (!box) return; box.style.height = Math.max(240, labels.length * 26 + 60) + 'px'; drawChart(id, { type: 'bar', data: { labels, datasets: [{ data, backgroundColor: data.map((_, i) => hi && i === 0 ? k2 : k1), borderRadius: 3 }] }, options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: x => ' ' + fmtF(x.parsed.x) } } }, scales: { x: { grid: { color: grid }, beginAtZero: true }, y: { grid: { display: false } } } } }); };
   const dk = M === 'rev' ? 'rev' : M;
   drawChart('ch-od', { type: 'bar', data: { labels: c.days.map(d => dShort(d.d)), datasets: [{ label: METRICS[M][0], data: c.days.map(d => d[dk]), backgroundColor: k1, borderRadius: 3, order: 2 }].concat(M === 'rev' ? [{ type: 'line', label: '7-day average', data: c.days.map(d => d.ma), borderColor: k2, backgroundColor: k2, borderWidth: 2, pointRadius: 0, tension: .3, order: 1 }] : []) }, options: { plugins: { legend: { display: M === 'rev', position: 'bottom' }, tooltip: { callbacks: { label: x => ` ${x.dataset.label}: ${mFmt(M, x.parsed.y)}` } } } } });
@@ -1673,6 +1678,158 @@ document.addEventListener('click', async e => {
 });
 
 document.addEventListener('input', e => { const t = e.target; if (t.dataset?.oq) { OF().q = t.value; pager(); rerenderSoon(); } });
+
+/* ---------- DEEP INSIGHTS: spikes, underlying trend, drivers, growth-share, pricing, basket, stock cover ---------- */
+const mean = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0;
+const median = a => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+const stdev = a => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(mean(a.map(x => (x - m) ** 2))); };
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const daysInMonth = d => { const [y, m] = d.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
+function pearson(x, y) { const n = x.length; if (n < 5) return null; const mx = mean(x), my = mean(y); let a = 0, b = 0, c = 0; for (let i = 0; i < n; i++) { a += (x[i] - mx) * (y[i] - my); b += (x[i] - mx) ** 2; c += (y[i] - my) ** 2; } return b && c ? a / Math.sqrt(b * c) : null; }
+
+function deepCalc(c) {
+  const dayList = c.dayList, tot = new Map();
+  for (const r of c.sdAll) { let t = tot.get(r[0]); if (!t) tot.set(r[0], t = { d: r[0], rev: 0, o: 0, u: 0, m: 0, multi: 0, vb: [0, 0, 0, 0, 0], ub: [0, 0, 0], hasB: false }); t.rev += r[4]; t.o += r[2]; t.u += r[3]; t.m += r[5] || 0; t.multi += r[6] || 0; if (r[7]) { t.hasB = true; r[7].forEach((v, i) => t.vb[i] += v); r[8].forEach((v, i) => t.ub[i] += v); } }
+  const D = dayList.map(d => tot.get(d)), D0 = { n: D.length };
+  const revs = D.map(x => x.rev), med = median(revs), mad = median(revs.map(x => Math.abs(x - med))) * 1.4826;
+  const spikeSet = new Set(); if (D.length >= 7) D.forEach(x => { if (x.rev > med + 3.5 * Math.max(mad, med * .05) && x.rev > 1.35 * med) spikeSet.add(x.d); });
+  const ns = D.filter(x => !spikeSet.has(x.d)), base = { rev: mean(ns.map(x => x.rev)), o: mean(ns.map(x => x.o)), u: mean(ns.map(x => x.u)), n: ns.length };
+  base.aov = base.o ? base.rev / base.o : 0; const bm = ns.reduce((s, x) => s + x.m, 0), br = ns.reduce((s, x) => s + x.rev, 0); base.disc = bm > 0 ? 1 - br / bm : null;
+  const out = { D, tot, spikeSet, base, med, spikes: [] };
+  // underlying growth
+  if (c.win) {
+    const rec = D.filter(x => c.win.rec.includes(x.d) && !spikeSet.has(x.d)), pri = D.filter(x => c.win.pri.includes(x.d) && !spikeSet.has(x.d));
+    const rawRec = D.filter(x => c.win.rec.includes(x.d)), rawPri = D.filter(x => c.win.pri.includes(x.d));
+    out.rawGrowth = mean(rawPri.map(x => x.rev)) ? mean(rawRec.map(x => x.rev)) / mean(rawPri.map(x => x.rev)) - 1 : null;
+    out.adjGrowth = rec.length && pri.length && mean(pri.map(x => x.rev)) ? mean(rec.map(x => x.rev)) / mean(pri.map(x => x.rev)) - 1 : null;
+    out.recNS = new Set(rec.map(x => x.d)); out.priNS = new Set(pri.map(x => x.d));
+  }
+  // per-entity underlying growth (spike days left out)
+  const gr = (rows, keyI, valI) => { const m = new Map(); for (const r of rows) { if (spikeSet.has(r[0])) continue; const inRec = out.recNS?.has(r[0]), inPri = out.priNS?.has(r[0]); if (!inRec && !inPri) continue; const k = r[keyI]; let e = m.get(k); if (!e) m.set(k, e = { rec: 0, pri: 0 }); if (inRec) e.rec += r[valI]; else e.pri += r[valI]; } m.forEach(e => { const nr = out.recNS.size, np = out.priNS.size; e.g = e.pri > 0 && nr && np ? (e.rec / nr) / (e.pri / np) - 1 : null; }); return m; };
+  out.stG = out.recNS ? gr(c.sdAll, 1, 4) : new Map(); out.prG = out.recNS ? gr(c.siAll, 2, 4) : new Map();
+  // spikes: what drove each one
+  const nsSet = new Set(ns.map(x => x.d)), nNs = Math.max(1, ns.length), stBase = new Map(), itBase = new Map();
+  for (const r of c.sdAll) if (nsSet.has(r[0])) stBase.set(r[1], (stBase.get(r[1]) || 0) + r[4] / nNs);
+  for (const r of c.siAll) if (nsSet.has(r[0])) itBase.set(r[2], (itBase.get(r[2]) || 0) + r[4] / nNs);
+  [...spikeSet].map(d => tot.get(d)).sort((a, b) => b.rev - a.rev).slice(0, 3).forEach(x => {
+    const sm = new Map(), im = new Map(); c.sdAll.filter(r => r[0] === x.d).forEach(r => sm.set(r[1], (sm.get(r[1]) || 0) + r[4])); c.siAll.filter(r => r[0] === x.d).forEach(r => im.set(r[2], (im.get(r[2]) || 0) + r[4]));
+    const up = (m, b) => [...m.entries()].map(([k, v]) => ({ k, up: v - (b.get(k) || 0), v })).sort((a, b) => b.up - a.up).slice(0, 3), upT = x.rev - base.rev;
+    out.spikes.push({ ...x, x: base.rev ? x.rev / base.rev : 0, oX: base.o ? x.o / base.o : 0, aov: x.o ? x.rev / x.o : 0, disc: x.m > 0 ? 1 - x.rev / x.m : null, states: up(sm, stBase).map(s => ({ ...s, share: upT > 0 ? s.up / upT : 0 })), items: up(im, itBase).map(s => ({ ...s, share: upT > 0 ? s.up / upT : 0 })) });
+  });
+  // projection
+  const last = D[D.length - 1];
+  if (last && ns.length >= 5) {
+    const wk = Array.from({ length: 7 }, () => []); ns.forEach(x => wk[dowOf(x.d)].push(x.rev)); const mAll = mean(ns.map(x => x.rev)), fac = wk.map(a => ns.length >= 14 && a.length >= 2 ? mean(a) / mAll : 1);
+    const lvl = mean(ns.slice(-7).map(x => x.rev)), cv = base.rev ? stdev(ns.map(x => x.rev)) / base.rev : .15, nextD = []; for (let i = 1; i <= 7; i++) { const d = addDays(last.d, i); nextD.push({ d, v: lvl * fac[dowOf(d)] }); }
+    const n7 = nextD.reduce((s, x) => s + x.v, 0), band = Math.max(.06, Math.min(.3, cv / Math.sqrt(7) * 1.5));
+    out.proj = { lvl, n7, lo: n7 * (1 - band), hi: n7 * (1 + band), from: nextD[0].d, to: nextD[6].d };
+    const ym = last.d.slice(0, 7), mtdDays = D.filter(x => x.d.slice(0, 7) === ym), rem = daysInMonth(last.d) - +last.d.slice(8), remD = []; for (let i = 1; i <= rem; i++) { const d = addDays(last.d, i); remD.push(lvl * fac[dowOf(d)]); }
+    out.month = { mtd: mtdDays.reduce((s, x) => s + x.rev, 0), rem, est: remD.reduce((s, v) => s + v, 0), label: ym, partial: mtdDays[0].d.slice(8) !== '01' };
+  }
+  // weekend, bands, price/discount
+  const we = ns.filter(x => [0, 6].includes(dowOf(x.d))), wd = ns.filter(x => ![0, 6].includes(dowOf(x.d)));
+  out.weekend = we.length >= 2 && wd.length >= 4 && mean(wd.map(x => x.rev)) ? { we: mean(we.map(x => x.rev)), wd: mean(wd.map(x => x.rev)), up: mean(we.map(x => x.rev)) / mean(wd.map(x => x.rev)) - 1 } : null;
+  out.hasBands = D.some(x => x.hasB); out.vb = D.reduce((a, x) => a.map((v, i) => v + x.vb[i]), [0, 0, 0, 0, 0]); out.ub = D.reduce((a, x) => a.map((v, i) => v + x.ub[i]), [0, 0, 0]);
+  out.hasMrp = D.some(x => x.m > 0);
+  out.corr = out.hasMrp && D.length >= 7 ? pearson(D.map(x => x.m > 0 ? 1 - x.rev / x.m : 0), D.map(x => x.o)) : null;
+  return out;
+}
+
+function stockCover(c, dd) {
+  const snap = activeSnap(); if (!snap) return null;
+  const rows = rowsOf(snap), st = new Map(); rows.forEach(r => { const k = String(r.id); let e = st.get(k); if (!e) st.set(k, e = { sel: 0, inc: 0 }); e.sel += r.sel || 0; e.inc += r.inc || 0; });
+  const days = dd.D.filter(x => !dd.spikeSet.has(x.d)).slice(-7).map(x => x.d), ds = new Set(days), nd = Math.max(1, days.length), vel = new Map();
+  c.siAll.forEach(r => { if (ds.has(r[0])) vel.set(String(r[2]), (vel.get(String(r[2])) || 0) + r[3] / nd); });
+  const list = c.products.slice(0, 10).map(p => { const v = vel.get(String(p.id)) || 0, e = st.get(String(p.id)), sel = e ? e.sel : null, cov = sel != null && v > 0 ? sel / v : null; return { p, v, sel, inc: e ? e.inc : null, cov, known: !!e }; });
+  const lastSale = dd.D[dd.D.length - 1]?.d; return { snap, list, stale: lastSale && snap.date && dayNum(lastSale) - dayNum(snap.date) > 3, lastSale };
+}
+const covChip = r => !r.known ? '<span class="chip">Not in stock file</span>' : r.sel <= 0 ? '<span class="chip r">Out of stock</span>' : r.cov == null ? '<span class="chip">No recent sales</span>' : r.cov < 7 ? '<span class="chip r">Under 7 days</span>' : r.cov < 14 ? '<span class="chip y">7 to 14 days</span>' : '<span class="chip g">14+ days</span>';
+
+function quad(share, avgShare, g, gAll) {
+  const big = share >= avgShare, ref = gAll == null ? 0 : gAll, fast = g != null && g > ref + .05, slow = g != null && g < ref - .05;
+  if (big) return fast ? ['Star', 'g', 'Big and growing faster than the business. Protect and keep stocked.'] : slow ? ['Defend', 'y', 'Big but growing clearly slower than the business. Find out why.'] : ['Steady', 'b', 'Big and keeping pace with the business.'];
+  return fast ? ['Rising', 'b', 'Small but growing faster than the business. Worth investing in.'] : ['Review', '', 'Small and not growing faster than the business. Check if it deserves attention.'];
+}
+
+function deepInsightsHtml(P) {
+  const c = P.c, dd = P.deep, base = dd.base, M = c.M, T = c.totAll, out = [], act = [];
+  if (dd.D.length < 7) return '<div class="card"><div class="empty"><b>Need more days</b>Deep insights need at least 7 days of sales. Upload more reports and this page fills in.</div></div>';
+  const spikesTxt = [...dd.spikeSet].sort().map(dShort);
+  // ---------- headline
+  const hl = `<div class="grid kpis">
+    <div class="kpi"><span class="l">Reported growth</span><span class="v num">${dd.rawGrowth != null ? pctTxt(dd.rawGrowth) : '–'}</span><span class="s">${c.win ? (c.win.kind === '7' ? 'last 7 days vs the 7 before' : 'later half vs earlier') : 'needs 4+ days'}</span></div>
+    <div class="kpi"><span class="l">Underlying growth</span><span class="v num" style="${dd.adjGrowth != null && dd.adjGrowth < 0 ? 'color:var(--crit)' : ''}">${dd.adjGrowth != null ? pctTxt(dd.adjGrowth) : '–'}</span><span class="s">same, with spike days left out</span></div>
+    <div class="kpi"><span class="l">Normal day</span><span class="v num">${inrC(base.rev)}</span><span class="s">${fmt(base.o)} orders · avg order ${inr(base.aov)}</span></div>
+    <div class="kpi"><span class="l">Spike days</span><span class="v num">${dd.spikeSet.size}</span><span class="s">${spikesTxt.join(', ') || 'none found'}</span></div>
+    ${dd.proj ? `<div class="kpi"><span class="l">Next 7 days (estimate)</span><span class="v num">${inrC(dd.proj.n7)}</span><span class="s">likely ${inrC(dd.proj.lo)} to ${inrC(dd.proj.hi)}</span></div>` : ''}
+    ${dd.month ? `<div class="kpi"><span class="l">${MONTHS[+dd.month.label.slice(5) - 1]} estimate</span><span class="v num">${inrC(dd.month.mtd + dd.month.est)}</span><span class="s">${inrC(dd.month.mtd)} so far${dd.month.rem ? ` + ${dd.month.rem} days at the normal rate` : ''}${dd.month.partial ? ' · uploaded days only' : ''}</span></div>` : ''}</div>`;
+  // ---------- spikes
+  const spikes = dd.spikes.length ? P.sec('Spike days: what drove them', `Days far above a normal day (${inrC(base.rev)}). Uplift is measured against the average of normal days`, `<div class="stack">${dd.spikes.map(s => `<div class="note ${s.x > 2 ? 'warn' : 'info'}" style="flex-direction:column;align-items:flex-start"><span><b>${dateLabel(s.d)} (${DOW[dowOf(s.d)]})</b>: ${inrC(s.rev)}, <b>${s.x.toFixed(1)}×</b> a normal day. Orders were ${s.oX.toFixed(1)}× normal and the average order ${inr(s.aov)} (normal ${inr(base.aov)}).${s.disc != null && base.disc != null ? ` Discount ${pct1(s.disc)} vs ${pct1(base.disc)} on normal days.` : ''}</span>
+      <span class="sub">Biggest lift by state: ${s.states.map(x => `${esc(x.k)} +${inrC(x.up)} (${pct1(x.share)} of the lift)`).join(' · ')}</span>
+      <span class="sub">Biggest lift by product: ${s.items.map(x => `${esc(S.ord.items[x.k]?.[0] || x.k)} (${esc(x.k)}) +${inrC(x.up)}`).join(' · ')}</span></div>`).join('')}</div>`) : '';
+  // ---------- drivers A vs B
+  const R = cmpRange(), A = periodAgg(R.af, R.at), B = periodAgg(R.bf, R.bt), dRev = B.tot.rev - A.tot.rev, aovA = A.tot.o ? A.tot.rev / A.tot.o : 0, aovB = B.tot.o ? B.tot.rev / B.tot.o : 0, volEff = (B.tot.o - A.tot.o) * aovA, aovEff = B.tot.o * (aovB - aovA);
+  const contrib = (a, b, nm) => { const keys = new Set([...a.keys(), ...b.keys()]); return [...keys].map(k => ({ k, n: nm(k), chg: (b.get(k) || 0) - (a.get(k) || 0) })).sort((x, y) => Math.abs(y.chg) - Math.abs(x.chg)).slice(0, 5); };
+  const cs = contrib(A.st, B.st, k => k), ci = contrib(A.it, B.it, k => S.ord.items[k]?.[0] ? `${S.ord.items[k][0]} (${k})` : 'Item ' + k);
+  const cList = l => `<div class="tablewrap"><table><tbody>${l.map(x => `<tr><td class="wrap"><b>${esc(x.n)}</b></td><td class="r"><span class="chip ${x.chg >= 0 ? 'g' : 'r'}">${x.chg >= 0 ? '+' : '−'}${inrC(Math.abs(x.chg))}</span></td><td class="r">${dRev ? pct1(x.chg / dRev) : '–'} of change</td></tr>`).join('')}</tbody></table></div>`;
+  const drivers = P.sec('What drove the change', `Period B (${dShort(R.bf)} – ${dShort(R.bt)}) against period A (${dShort(R.af)} – ${dShort(R.at)}). Change the dates on the Trends page`, `<div class="grid kpis"><div class="kpi"><span class="l">Revenue change</span><span class="v num" style="${dRev < 0 ? 'color:var(--crit)' : ''}">${dRev >= 0 ? '+' : '−'}${inrC(Math.abs(dRev))}</span><span class="s">${P.chg(A.tot.rev ? dRev / A.tot.rev : null)}</span></div>
+    <div class="kpi"><span class="l">From more orders</span><span class="v num">${volEff >= 0 ? '+' : '−'}${inrC(Math.abs(volEff))}</span><span class="s">${fmt(A.tot.o)} to ${fmt(B.tot.o)} orders</span></div>
+    <div class="kpi"><span class="l">From order value</span><span class="v num">${aovEff >= 0 ? '+' : '−'}${inrC(Math.abs(aovEff))}</span><span class="s">avg order ${inr(aovA)} to ${inr(aovB)}</span></div></div>
+    <div class="grid cols2" style="margin-top:12px"><div><b>Top movers: states</b>${cList(cs)}</div><div><b>Top movers: products</b>${cList(ci)}</div></div>`);
+  // ---------- growth-share
+  const nS = c.states.length, avgShareS = nS ? 1 / nS : 0, stRows = c.states.map(s => { const g = dd.stG.get(s.st)?.g ?? null; return { ...s, g, q: quad(s.share, avgShareS, g, dd.adjGrowth) }; });
+  const top15 = c.products.slice(0, 15), avgShareP = top15.length ? 1 / c.products.length : 0, prRows = top15.map(p => { const g = dd.prG.get(p.id)?.g ?? null; return { ...p, g, q: quad(p.share, avgShareP, g, dd.adjGrowth) }; });
+  const qCols = (nameH, nameF) => [{ h: '#', v: r => r.rank, f: r => r.rank }, { h: nameH, v: r => r.nm || r.st, f: nameF, wrap: 1 }, { h: 'Revenue', v: r => r.rev, f: r => inr(r.rev), r: 1 }, { h: 'Share', v: r => r.share, f: r => pct1(r.share), r: 1 }, { h: 'Underlying growth', v: r => r.g ?? -Infinity, f: r => P.chg(r.g), r: 1 }, { h: 'Position', v: r => r.q[0], f: r => `<span class="chip ${r.q[1]}" title="${esc(r.q[2])}">${r.q[0]}</span>` }];
+  const qCount = rows => ['Star', 'Steady', 'Defend', 'Rising', 'Review'].map(k => `<span class="chip ${{ Star: 'g', Defend: 'y', Rising: 'b', Steady: 'b' }[k] || ''}">${k}: ${rows.filter(r => r.q[0] === k).length}</span>`).join('');
+  const gs = `<div class="note info"><span>Position compares each state or product with the average. <b>Star</b> = big and growing faster than the business. <b>Steady</b> = big and keeping pace. <b>Defend</b> = big but clearly slower. <b>Rising</b> = small but faster. <b>Review</b> = small and not faster. Growth leaves out spike days, so a one-off sale does not flatter it.</span></div>
+    ${P.sec('States: growth and share', `${qCount(stRows)}`, tableHtml('o-gs', qCols('State', r => `<b>${esc(r.st)}</b>`), stRows, ts('o-gs')))}
+    ${c.products.length ? P.sec('Top 15 products: growth and share', `${qCount(prRows)}`, tableHtml('o-gp', qCols('Product', r => `<b>${esc(r.nm)}</b><div class="sub">${esc(r.id)}</div>`), prRows, ts('o-gp'))) : ''}`;
+  // ---------- pricing
+  let pricing = '';
+  if (dd.hasMrp) {
+    const pp = c.products.filter(p => p.hasM && p.m > 0).slice(0, 12).map(p => ({ ...p, disc: 1 - p.rev / p.m })), allD = 1 - T.rev / c.tot.mrp;
+    const cols = [{ h: 'Product', v: r => r.nm, f: r => `<b>${esc(r.nm)}</b><div class="sub">${esc(r.id)}</div>`, wrap: 1 }, { h: 'Revenue', v: r => r.rev, f: r => inr(r.rev), r: 1 }, { h: 'Avg MRP', v: r => r.u ? r.m / r.u : 0, f: r => inr(r.u ? r.m / r.u : 0), r: 1 }, { h: 'Avg selling price', v: r => r.asp, f: r => inr(r.asp), r: 1 }, { h: 'Discount', v: r => r.disc, f: r => `<span class="chip ${r.disc > allD + .05 ? 'y' : ''}">${pct1(r.disc)}</span>`, r: 1 }, { h: 'Units', v: r => r.u, f: r => fmt(r.u), r: 1 }];
+    const stD = [...c.states].filter(s => s.disc != null && s.o >= 50).sort((a, b) => b.disc - a.disc);
+    pricing = P.sec('Pricing and discounts', 'How far below MRP you sell, and whether discounts line up with sales', `<div class="grid kpis"><div class="kpi"><span class="l">Average discount</span><span class="v num">${pct1(allD)}</span><span class="s">normal days ${base.disc != null ? pct1(base.disc) : '–'}</span></div>
+      <div class="kpi"><span class="l">Discount vs orders</span><span class="v num">${dd.corr != null ? (dd.corr >= 0 ? '+' : '') + dd.corr.toFixed(2) : '–'}</span><span class="s">${dd.corr == null ? 'not enough days' : Math.abs(dd.corr) < .3 ? 'little link between discount and orders' : dd.corr > 0 ? 'deeper discount days sell more orders' : 'deeper discount days sell fewer orders'}</span></div>
+      ${stD.length ? `<div class="kpi"><span class="l">Deepest discount state</span><span class="v num" style="font-size:20px">${esc(stD[0].st)}</span><span class="s">${pct1(stD[0].disc)} below MRP</span></div><div class="kpi"><span class="l">Lightest discount state</span><span class="v num" style="font-size:20px">${esc(stD[stD.length - 1].st)}</span><span class="s">${pct1(stD[stD.length - 1].disc)} below MRP</span></div>` : ''}</div>
+      <div class="sub" style="margin:8px 0">Products with a yellow discount are sold more than 5 points deeper than average.</div>${tableHtml('o-pp', cols, pp, ts('o-pp'))}`);
+  }
+  // ---------- basket
+  let basket = '';
+  if (dd.hasBands) {
+    const vt = dd.vb.reduce((a, b) => a + b, 0), ut = dd.ub.reduce((a, b) => a + b, 0), vl = ['Under ₹100', '₹100 to 199', '₹200 to 299', '₹300 to 499', '₹500 and above'], bestB = dd.vb.indexOf(Math.max(...dd.vb));
+    basket = P.sec('Order value and basket', 'How big each order is, and when people buy more', `<div class="grid kpis"><div class="kpi"><span class="l">Most common order size</span><span class="v num" style="font-size:20px">${vl[bestB]}</span><span class="s">${pct1(vt ? dd.vb[bestB] / vt : 0)} of orders</span></div>
+      <div class="kpi"><span class="l">Single-unit orders</span><span class="v num">${pct1(ut ? dd.ub[0] / ut : 0)}</span><span class="s">${pct1(ut ? dd.ub[1] / ut : 0)} have 2 units, ${pct1(ut ? dd.ub[2] / ut : 0)} have 3+</span></div>
+      <div class="kpi"><span class="l">Orders with 2+ products</span><span class="v num">${pct1(T.o ? c.tot.multi / T.o : 0)}</span><span class="s">cross-selling room</span></div>
+      ${dd.weekend ? `<div class="kpi"><span class="l">Weekend lift</span><span class="v num">${pctTxt(dd.weekend.up)}</span><span class="s">${inrC(dd.weekend.we)} vs ${inrC(dd.weekend.wd)} on weekdays</span></div>` : ''}</div>${chartCard('Orders by order value', 'Number of orders in each value band', 'ch-ob')}`);
+  }
+  // ---------- stock cover
+  const sc = stockCover(c, dd); let stock = '';
+  if (sc) {
+    const cols = [{ h: 'Product', v: r => r.p.nm, f: r => `<b>${esc(r.p.nm)}</b><div class="sub">${esc(r.p.id)}</div>`, wrap: 1 }, { h: 'Sold per day', v: r => r.v, f: r => fmt1(r.v), r: 1 }, { h: 'Stock on hand', v: r => r.sel ?? -1, f: r => r.sel == null ? '–' : fmt(r.sel), r: 1 }, { h: 'Incoming', v: r => r.inc ?? -1, f: r => r.inc == null ? '–' : fmt(r.inc), r: 1 }, { h: 'Days of cover', v: r => r.cov ?? 1e9, f: r => r.cov == null ? '–' : fmt1(r.cov), r: 1 }, { h: 'Status', v: r => r.cov ?? 1e9, f: covChip }];
+    stock = P.sec('Are your best sellers in stock?', `Top 10 products by ${PM[c.M] ? PM[c.M][0].toLowerCase() : 'revenue'}, matched to the stock file of ${dateLabel(sc.snap.date)}. Days of cover = stock on hand divided by units sold per normal day (last 7)`, `${sc.stale ? `<div class="note warn" style="margin-bottom:10px"><span>The stock file is from ${dateLabel(sc.snap.date)} but sales run to ${dateLabel(sc.lastSale)}. Upload a fresh stock file for accurate cover.</span></div>` : ''}${tableHtml('o-sk', cols, sc.list, ts('o-sk'))}`);
+  } else stock = '<div class="note info"><span>Upload a stock on hand file to see how many days of cover your best sellers have.</span></div>';
+  // ---------- actions
+  if (sc) { const risk = sc.list.filter(r => r.known && (r.sel <= 0 || (r.cov != null && r.cov < 7)) && r.v > 0); if (risk.length) act.push(['r', `<b>Restock first:</b> ${risk.slice(0, 3).map(r => `${esc(r.p.nm)} (${esc(r.p.id)}) has ${r.sel <= 0 ? 'no stock' : fmt1(r.cov) + ' days of cover'}`).join('; ')}.`]); }
+  const star = stRows.filter(r => r.q[0] === 'Rising').sort((a, b) => b.g - a.g).slice(0, 3), def = stRows.filter(r => r.q[0] === 'Defend').slice(0, 3);
+  if (star.length) act.push(['g', `<b>Push where growth is strongest:</b> ${star.map(r => `${esc(r.st)} (${pctTxt(r.g)})`).join(', ')}. These states are small now but growing faster than the business.`]);
+  if (def.length) act.push(['y', `<b>Defend big states that are falling behind:</b> ${def.map(r => `${esc(r.st)}${r.g != null ? ' (' + pctTxt(r.g) + ' against ' + pctTxt(dd.adjGrowth) + ' overall)' : ''}`).join(', ')}. Check stock, availability and competitors there.`]);
+  const dp = prRows.filter(r => r.q[0] === 'Defend').slice(0, 2); if (dp.length) act.push(['y', `<b>Watch best sellers that are falling behind:</b> ${dp.map(r => esc(r.nm) + ' (' + esc(r.id) + ')').join('; ')}.`]);
+  if (dd.spikes.length) act.push(['b', `<b>Plan around sales events:</b> ${dateLabel(dd.spikes[0].d)} brought ${dd.spikes[0].x.toFixed(1)}× a normal day. Your normal day is ${inrC(base.rev)}, so judge the month against that, not the peak.`]);
+  if (dd.corr != null && dd.corr > .5) act.push(['y', `<b>Discounts drive orders:</b> orders rise with discount depth (link ${dd.corr.toFixed(2)}). Track margin on promotion days, not just revenue.`]);
+  if (c.products.length > 3 && c.products[0].share > .25) act.push(['y', `<b>One product carries the business:</b> ${esc(c.products[0].nm)} is ${pct1(c.products[0].share)} of sales. A stock-out there hurts badly.`]);
+  if (T.o > 100 && c.tot.multi / T.o < .05) act.push(['b', `<b>Raise order value:</b> only ${pct1(c.tot.multi / T.o)} of orders have 2+ products. Bundles or combos could lift the average order of ${inr(T.o ? T.rev / T.o : 0)}.`]);
+  const actions = act.length ? `<div class="card"><header><div><h3>What to do next</h3><p>Suggestions drawn from the analysis below</p></div></header><div class="stack">${act.map(([k, t]) => `<div class="note ${k === 'g' ? 'ok' : k === 'y' ? 'warn' : k === 'r' ? 'crit' : 'info'}"><span>${t}</span></div>`).join('')}</div></div>` : '';
+  const trendCard = chartCard('Normal days vs spike days', `Daily revenue. Spike days are highlighted and the line is the normal-day average`, 'ch-oi');
+  return `<div class="note info"><span>Deep insights always cover all states. A <b>spike day</b> is a day far above the usual level (for example a sale). Leaving those out shows the real underlying trend.</span></div>${hl}${actions}${trendCard}${spikes}${drivers}${gs}${pricing}${basket}${stock}`;
+}
+
+function chartsDeep(c) {
+  if (!$('#ch-oi') && !$('#ch-ob')) return; const dd = deepCalc(c), k1 = css('--chart1'), k2 = css('--chart2');
+  drawChart('ch-oi', { type: 'bar', data: { labels: dd.D.map(x => dShort(x.d)), datasets: [{ label: 'Revenue', data: dd.D.map(x => x.rev), backgroundColor: dd.D.map(x => dd.spikeSet.has(x.d) ? k2 : k1), borderRadius: 3, order: 2 }, { type: 'line', label: 'Normal-day average', data: dd.D.map(() => dd.base.rev), borderColor: css('--fg'), borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0, order: 1 }] }, options: { plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: x => ` ${x.dataset.label}: ${inr(x.parsed.y)}` } } } } });
+  if ($('#ch-ob')) drawChart('ch-ob', { type: 'bar', data: { labels: ['Under ₹100', '₹100 to 199', '₹200 to 299', '₹300 to 499', '₹500+'], datasets: [{ label: 'Orders', data: dd.vb, backgroundColor: k1, borderRadius: 3 }] }, options: { plugins: { legend: { display: false }, tooltip: { callbacks: { label: x => ' ' + fmt(x.parsed.y) + ' orders' } } } } });
+}
 
 /* ---------- screen mode: day / night / auto ---------- */
 const THEMES = [['light', 'Day', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'], ['dark', 'Night', '<path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/>'], ['auto', 'Auto', '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>']];
