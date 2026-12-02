@@ -414,7 +414,7 @@ async function saveSnapshot(date, parsed) {
 /* ---------- aggregation ---------- */
 const SUMF = ['sel', 'inc', 'uns', 'dmg', 'lost', 'exp', 'nex'], SOLD = ['s7', 's15', 's30'];
 function aggregate(rows, level) {
-  if (level === 'skuwh') return rows.map(r => ({ ...r, key: r.id + '|' + r.wid }));
+  if (level === 'skuwh') return rows.map(r => applyMapName({ ...r, key: r.id + '|' + r.wid }));
   const m = new Map();
   for (const r of rows) {
     const k = level === 'sku' ? r.id : r.wid; let a = m.get(k);
@@ -423,7 +423,7 @@ function aggregate(rows, level) {
     SUMF.forEach(f => a[f] += r[f] || 0);
     SOLD.forEach(f => { if (r[f] != null) a[f] = (a[f] || 0) + r[f]; });
   }
-  return [...m.values()].map(a => { a.nw = a.whset.size; a.ns = a.ids.size; delete a.whset; delete a.ids; return a; });
+  return [...m.values()].map(a => { a.nw = a.whset.size; a.ns = a.ids.size; delete a.whset; delete a.ids; return level === 'sku' ? applyMapName(a) : a; });
 }
 
 /* ---------- demand (sales upload first, inventory sheet second) ---------- */
@@ -642,7 +642,7 @@ function viewDashboard() {
   const cols = [
     { h: 'SKU', v: r => String(r.id), f: r => `<span class="num">${esc(r.id)}</span>` },
     ...mapCol(),
-    { h: 'Product', v: r => r.nm, wrap: 1, f: r => `<b>${esc(r.nm)}</b><div class="sub">${esc(r.br)}${r.uom ? ' · ' + esc(r.uom) : ''}</div>` },
+    { h: 'Product', v: r => r.nm, wrap: 1, f: r => `<b>${esc(r.nm)}</b><div class="sub">${esc(r.br)}${r.uom ? ' · ' + esc(r.uom) : ''}</div>${blinkitSub(r)}` },
     { h: 'Category', v: r => r.cat, f: r => esc(r.cat) },
     f.level === 'skuwh' ? { h: 'Warehouse', v: r => r.wn, f: r => esc(r.wn) + (isShut(r.wid, snap.date) ? ' <span class="chip r">Shutdown</span>' : '') } : { h: 'Warehouses', r: 1, v: r => r.nw, f: r => r.nw },
     { h: 'Stock (SOH)', r: 1, v: r => r.sel, f: r => `<b>${fmt(r.sel)}</b>` },
@@ -945,7 +945,13 @@ function buildMapIdx() {
 const mapEntry = r => mapIdx.byUpc.get(normUpc(r.upc)) || mapIdx.byId.get(String(r.id)) || null;
 const mskuOf = r => mapEntry(r)?.sku || '';
 const mnameOf = r => mapEntry(r)?.nm || '';
-const mskuCell = r => mskuOf(r) ? `<span class="num">${esc(mskuOf(r))}</span>${mnameOf(r) ? `<div class="sub">${esc(mnameOf(r))}</div>` : ''}` : '<span class="chip y">Unmapped</span>';
+const mskuCell = r => mskuOf(r) ? `<span class="num">${esc(mskuOf(r))}</span>` : '<span class="chip y">Unmapped</span>';
+/* When a mapping has a merchant product name, it becomes the product title everywhere. The Blinkit title is kept as nm0. */
+function applyMapName(a) { if (typeof hasMap === 'function' && hasMap()) { const e = mapEntry(a); if (e && e.nm && e.nm !== a.nm) { a.nm0 = a.nm; a.nm = e.nm; } } return a; }
+const blinkitSub = r => r.nm0 ? `<div class="sub">Blinkit title: ${esc(r.nm0)}</div>` : '';
+let _iu = null, _ik = null;
+function invUpcOf(id) { const sn = activeSnap(), k = sn ? sn.id + ':' + (sn.rows || []).length : ''; if (_ik !== k) { _iu = new Map(); (sn?.rows || []).forEach(r => _iu.set(String(r.id), r.upc)); _ik = k; } return _iu.get(String(id)); }
+function itemName(id, fb) { if (typeof hasMap === 'function' && hasMap()) { const e = mapIdx.byId.get(String(id)) || mapIdx.byUpc.get(normUpc(invUpcOf(id))); if (e && e.nm) return e.nm; } return fb || 'Item ' + id; }
 const hasMap = () => !!(S.map && S.map.rows.length);
 function mapCol() {
   return hasMap() ? [{ h: 'Merchant SKU', v: r => mskuOf(r), f: mskuCell, wrap: true }] : [];
@@ -1041,7 +1047,7 @@ function viewTop() {
   const body = rows.map(r => {
     const open = !!f.open[r.id], pos = Math.max(r.sel, 0) + Math.max(r.inc, 0), dInc = r.dem > 0 ? pos / r.dem : r.dem === 0 ? Infinity : null;
     let h = `<tr class="${r.id === sel?.id ? 'selrow' : ''}"><td><button class="btn sm" data-act="ts-open" data-id="${esc(r.id)}" aria-expanded="${open}" aria-label="Show warehouses for ${esc(r.nm)}">${open ? '▾' : '▸'} ${r.rank}</button></td>
-      <td class="wrap"><b>${esc(r.nm)}</b><div class="sub">${esc(r.br)}${r.uom ? ' · ' + esc(r.uom) : ''} · ${r.nw} warehouses</div></td><td class="num">${esc(r.upc)}</td>${hasMap() ? `<td class="wrap">${mskuCell(r)}</td>` : ''}
+      <td class="wrap"><b>${esc(r.nm)}</b><div class="sub">${esc(r.br)}${r.uom ? ' · ' + esc(r.uom) : ''} · ${r.nw} warehouses</div>${blinkitSub(r)}</td><td class="num">${esc(r.upc)}</td>${hasMap() ? `<td class="wrap">${mskuCell(r)}</td>` : ''}
       <td class="r"><b>${fmt(r.dUnits)}</b></td><td class="r">${fmt1(r.dem)}</td><td class="r"><b>${fmt(r.sel)}</b></td><td class="r">${r.inc > 0 ? `<span class="chip b">${fmt(r.inc)}</span>` : '0'}</td><td class="r">${fmt(pos)}</td>
       <td class="r">${daysTxt(r.days)}</td><td class="r">${daysTxt(dInc)}</td><td>${chipHtml(r.pstat)}</td></tr>`;
     if (open) {
@@ -1357,7 +1363,7 @@ function ordCalc() {
   // products
   const pm = new Map(), pState = new Map();
   for (const [d, st, id, u, r, o] of siAll) { let m = pState.get(id); if (!m) pState.set(id, m = new Map()); let e = m.get(st); if (!e) m.set(st, e = { rev: 0, u: 0, o: 0 }); e.rev += r; e.u += u; e.o += (o || 0); }
-  for (const [d, st, id, u, r, o, mm] of si) { let p = pm.get(id); if (!p) { const it = S.ord.items[id] || []; pm.set(id, p = { id, nm: it[0] || 'Item ' + id, br: it[1] || '', cat: it[2] || '', u: 0, rev: 0, o: 0, m: 0, hasM: false, rec: 0, pri: 0 }); } if (mm != null) { p.m += mm; p.hasM = true; } p.u += u; p.rev += r; p.o += (o || 0); if (recSet?.has(d)) p.rec += r; if (priSet?.has(d)) p.pri += r; }
+  for (const [d, st, id, u, r, o, mm] of si) { let p = pm.get(id); if (!p) { const it = S.ord.items[id] || []; pm.set(id, p = { id, nm: itemName(id, it[0]), br: it[1] || '', cat: it[2] || '', u: 0, rev: 0, o: 0, m: 0, hasM: false, rec: 0, pri: 0 }); } if (mm != null) { p.m += mm; p.hasM = true; } p.u += u; p.rev += r; p.o += (o || 0); if (recSet?.has(d)) p.rec += r; if (priSet?.has(d)) p.pri += r; }
   const products = [...pm.values()].sort((a, b) => b[mk] - a[mk]); const ptot = products.reduce((a, p) => ({ u: a.u + p.u, rev: a.rev + p.rev, o: a.o + p.o }), { u: 0, rev: 0, o: 0 });
   products.forEach((p, i) => { p.rank = i + 1; p.share = ptot[mk] ? p[mk] / ptot[mk] : 0; p.asp = p.u ? p.rev / p.u : 0; const m = pState.get(p.id); let bs = null, bv = -1; m?.forEach((v, k) => { if (v[mk] > bv) { bv = v[mk]; bs = k; } }); p.topState = bs; p.growth = win && p.pri > 0 ? (p.rec - p.pri) / p.pri : null; });
   // categories
@@ -1524,7 +1530,7 @@ function dayDetailHtml(P) {
   const sdR = S.ord.sd.filter(r => r[0] === sel), siR = S.ord.si.filter(r => r[0] === sel && (!f.state || r[1] === f.state));
   const sm = new Map(); sdR.forEach(r => sm.set(r[1], { st: r[1], rev: (sm.get(r[1])?.rev || 0) + r[4], o: (sm.get(r[1])?.o || 0) + r[2], u: (sm.get(r[1])?.u || 0) + r[3] }));
   const st = [...sm.values()].sort((a, b) => b[M === 'rev' ? 'rev' : M] - a[M === 'rev' ? 'rev' : M]).slice(0, 5), stT = [...sm.values()].reduce((s, x) => s + x[M], 0);
-  const im = new Map(); siR.forEach(r => { let x = im.get(r[2]); if (!x) im.set(r[2], x = { id: r[2], nm: S.ord.items[r[2]]?.[0] || 'Item ' + r[2], u: 0, rev: 0 }); x.u += r[3]; x.rev += r[4]; });
+  const im = new Map(); siR.forEach(r => { let x = im.get(r[2]); if (!x) im.set(r[2], x = { id: r[2], nm: itemName(r[2], S.ord.items[r[2]]?.[0]), u: 0, rev: 0 }); x.u += r[3]; x.rev += r[4]; });
   const it = [...im.values()].sort((a, b) => b[M === 'rev' ? 'rev' : M === 'u' ? 'u' : 'rev'] - a[M === 'rev' ? 'rev' : M === 'u' ? 'u' : 'rev']).slice(0, 5);
   return `<div class="card"><header><div><h3>Day detail</h3><p>Pick a day to see what drove it</p></div><div class="field" style="min-width:190px"><label for="o-day-sel" class="sr-only" style="position:absolute;left:-9999px">Day</label><select id="o-day-sel" data-o="day">${[...c.days].reverse().map(d => `<option value="${d.d}" ${d.d === sel ? 'selected' : ''}>${dateLabel(d.d)} · ${DOW[dowOf(d.d)]}</option>`).join('')}</select></div></header>
   <div class="grid kpis"><div class="kpi"><span class="l">Revenue</span><span class="v num">${inrC(day.rev)}</span><span class="s">${avg ? (day.rev / avg).toFixed(2) + '× the daily average' : ''}</span></div><div class="kpi"><span class="l">Orders</span><span class="v num">${fmt(day.o)}</span><span class="s">${fmt(day.u)} units</span></div><div class="kpi"><span class="l">Avg order</span><span class="v num">${inr(day.aov)}</span><span class="s">${day.chg != null ? pctTxt(day.chg) + ' revenue vs previous day' : ''}</span></div></div>
@@ -1535,7 +1541,7 @@ const PM = { u: ['Units', 'u'], rev: ['Revenue', 'rev'], o: ['Orders', 'o'] };
 const pmFmt = (m, v) => m === 'rev' ? inr(v) : fmt(v);
 function stateProducts(c, st, pm) {
   const nat = []; c.pState.forEach((m, id) => { let t = 0; m.forEach(e => { t += e[pm]; }); nat.push([id, t]); }); nat.sort((a, b) => b[1] - a[1]); const natRank = new Map(nat.map((x, i) => [x[0], i + 1])), natTot = new Map(nat);
-  const rows = []; c.pState.forEach((m, id) => { const e = m.get(st); if (e && (e[pm] > 0 || e.rev > 0)) { const it = S.ord.items[id] || []; rows.push({ id, nm: it[0] || 'Item ' + id, br: it[1] || '', cat: it[2] || '', u: e.u, rev: e.rev, o: e.o, v: e[pm], nat: natRank.get(id), ofProd: natTot.get(id) ? e[pm] / natTot.get(id) : 0 }); } });
+  const rows = []; c.pState.forEach((m, id) => { const e = m.get(st); if (e && (e[pm] > 0 || e.rev > 0)) { const it = S.ord.items[id] || []; rows.push({ id, nm: itemName(id, it[0]), br: it[1] || '', cat: it[2] || '', u: e.u, rev: e.rev, o: e.o, v: e[pm], nat: natRank.get(id), ofProd: natTot.get(id) ? e[pm] / natTot.get(id) : 0 }); } });
   rows.sort((a, b) => b.v - a.v); const tot = rows.reduce((x, r) => x + r.v, 0); rows.forEach((r, i) => { r.rank = i + 1; r.share = tot ? r.v / tot : 0; }); return { rows, tot };
 }
 function stateProductsCard(P) {
@@ -1618,7 +1624,7 @@ function viewSales() {
       <div class="field"><label for="o-bf">Period B from</label><input id="o-bf" type="date" data-o="bf" value="${R.bf}" min="${P.dates[0]}" max="${P.dates[P.dates.length - 1]}"></div><div class="field"><label for="o-bt">Period B to</label><input id="o-bt" type="date" data-o="bt" value="${R.bt}" min="${P.dates[0]}" max="${P.dates[P.dates.length - 1]}"></div></div></div>
     <div class="grid kpis">${kp('Revenue', A.tot.rev, B.tot.rev, inrC)}${kp('Orders', A.tot.o, B.tot.o, fmt)}${kp('Units', A.tot.u, B.tot.u, fmt)}${kp('Avg order value', aov(A.tot), aov(B.tot), inr)}</div>
     ${chartCard('Revenue by state: period A vs period B', 'Top 10 states by period B revenue', 'ch-oa')}
-    ${moversHtml('States', A.st, B.st, k => k)}${P.hasItems ? moversHtml('Products', A.it, B.it, k => S.ord.items[k]?.[0] || 'Item ' + k) : ''}`;
+    ${moversHtml('States', A.st, B.st, k => k)}${P.hasItems ? moversHtml('Products', A.it, B.it, k => itemName(k, S.ord.items[k]?.[0])) : ''}`;
   }
   return `${tabs}${cur === 'trends' ? '' : cur === 'insights' ? P.filters.replace(/<div class="field"><label for="o-state">[\s\S]*?<\/select><\/div>/, '') : P.filters}${body}${P.foot}`;
 }
@@ -1766,11 +1772,11 @@ function deepInsightsHtml(P) {
   // ---------- spikes
   const spikes = dd.spikes.length ? P.sec('Spike days: what drove them', `Days far above a normal day (${inrC(base.rev)}). Uplift is measured against the average of normal days`, `<div class="stack">${dd.spikes.map(s => `<div class="note ${s.x > 2 ? 'warn' : 'info'}" style="flex-direction:column;align-items:flex-start"><span><b>${dateLabel(s.d)} (${DOW[dowOf(s.d)]})</b>: ${inrC(s.rev)}, <b>${s.x.toFixed(1)}×</b> a normal day. Orders were ${s.oX.toFixed(1)}× normal and the average order ${inr(s.aov)} (normal ${inr(base.aov)}).${s.disc != null && base.disc != null ? ` Discount ${pct1(s.disc)} vs ${pct1(base.disc)} on normal days.` : ''}</span>
       <span class="sub">Biggest lift by state: ${s.states.map(x => `${esc(x.k)} +${inrC(x.up)} (${pct1(x.share)} of the lift)`).join(' · ')}</span>
-      <span class="sub">Biggest lift by product: ${s.items.map(x => `${esc(S.ord.items[x.k]?.[0] || x.k)} (${esc(x.k)}) +${inrC(x.up)}`).join(' · ')}</span></div>`).join('')}</div>`) : '';
+      <span class="sub">Biggest lift by product: ${s.items.map(x => `${esc(itemName(x.k, S.ord.items[x.k]?.[0] || x.k))} (${esc(x.k)}) +${inrC(x.up)}`).join(' · ')}</span></div>`).join('')}</div>`) : '';
   // ---------- drivers A vs B
   const R = cmpRange(), A = periodAgg(R.af, R.at), B = periodAgg(R.bf, R.bt), dRev = B.tot.rev - A.tot.rev, aovA = A.tot.o ? A.tot.rev / A.tot.o : 0, aovB = B.tot.o ? B.tot.rev / B.tot.o : 0, volEff = (B.tot.o - A.tot.o) * aovA, aovEff = B.tot.o * (aovB - aovA);
   const contrib = (a, b, nm) => { const keys = new Set([...a.keys(), ...b.keys()]); return [...keys].map(k => ({ k, n: nm(k), chg: (b.get(k) || 0) - (a.get(k) || 0) })).sort((x, y) => Math.abs(y.chg) - Math.abs(x.chg)).slice(0, 5); };
-  const cs = contrib(A.st, B.st, k => k), ci = contrib(A.it, B.it, k => S.ord.items[k]?.[0] ? `${S.ord.items[k][0]} (${k})` : 'Item ' + k);
+  const cs = contrib(A.st, B.st, k => k), ci = contrib(A.it, B.it, k => `${itemName(k, S.ord.items[k]?.[0])} (${k})`);
   const cList = l => `<div class="tablewrap"><table><tbody>${l.map(x => `<tr><td class="wrap"><b>${esc(x.n)}</b></td><td class="r"><span class="chip ${x.chg >= 0 ? 'g' : 'r'}">${x.chg >= 0 ? '+' : '−'}${inrC(Math.abs(x.chg))}</span></td><td class="r">${dRev ? pct1(x.chg / dRev) : '–'} of change</td></tr>`).join('')}</tbody></table></div>`;
   const drivers = P.sec('What drove the change', `Period B (${dShort(R.bf)} – ${dShort(R.bt)}) against period A (${dShort(R.af)} – ${dShort(R.at)}). Change the dates on the Trends page`, `<div class="grid kpis"><div class="kpi"><span class="l">Revenue change</span><span class="v num" style="${dRev < 0 ? 'color:var(--crit)' : ''}">${dRev >= 0 ? '+' : '−'}${inrC(Math.abs(dRev))}</span><span class="s">${P.chg(A.tot.rev ? dRev / A.tot.rev : null)}</span></div>
     <div class="kpi"><span class="l">From more orders</span><span class="v num">${volEff >= 0 ? '+' : '−'}${inrC(Math.abs(volEff))}</span><span class="s">${fmt(A.tot.o)} to ${fmt(B.tot.o)} orders</span></div>
