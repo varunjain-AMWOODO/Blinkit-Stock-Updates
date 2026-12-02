@@ -948,7 +948,7 @@ const mnameOf = r => mapEntry(r)?.nm || '';
 const mskuCell = r => mskuOf(r) ? `<span class="num">${esc(mskuOf(r))}</span>` : '<span class="chip y">Unmapped</span>';
 /* When a mapping has a merchant product name, it becomes the product title everywhere. The Blinkit title is kept as nm0. */
 function applyMapName(a) { if (typeof hasMap === 'function' && hasMap()) { const e = mapEntry(a); if (e && e.nm && e.nm !== a.nm) { a.nm0 = a.nm; a.nm = e.nm; } } return a; }
-const blinkitSub = r => r.nm0 ? `<div class="sub">Blinkit title: ${esc(r.nm0)}</div>` : '';
+const blinkitSub = () => "";
 let _iu = null, _ik = null;
 function invUpcOf(id) { const sn = activeSnap(), k = sn ? sn.id + ':' + (sn.rows || []).length : ''; if (_ik !== k) { _iu = new Map(); (sn?.rows || []).forEach(r => _iu.set(String(r.id), r.upc)); _ik = k; } return _iu.get(String(id)); }
 function itemName(id, fb) { if (typeof hasMap === 'function' && hasMap()) { const e = mapIdx.byId.get(String(id)) || mapIdx.byUpc.get(normUpc(invUpcOf(id))); if (e && e.nm) return e.nm; } return fb || 'Item ' + id; }
